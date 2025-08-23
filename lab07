@@ -1,1 +1,132 @@
 
+# ============================
+# Lab 07 - Complete Solution
+# Dataset: Students Performance
+# ============================
+
+import pandas as pd
+from sklearn.model_selection import train_test_split, RandomizedSearchCV
+from sklearn.preprocessing import LabelEncoder
+from sklearn.metrics import r2_score, mean_squared_error
+
+# Models
+from sklearn.svm import SVR
+from sklearn.tree import DecisionTreeRegressor
+from sklearn.ensemble import RandomForestRegressor, AdaBoostRegressor, GradientBoostingRegressor
+from xgboost import XGBRegressor
+from catboost import CatBoostRegressor
+from sklearn.neural_network import MLPRegressor
+
+# Clustering
+from sklearn.cluster import KMeans, DBSCAN, AgglomerativeClustering
+
+# Explainability
+import shap
+import lime
+import lime.lime_tabular
+
+# ============================
+# A1. Load + Preprocess
+# ============================
+df = pd.read_csv("/mnt/data/Students Performance Dataset (1).csv")
+
+# Encode categorical features
+df_encoded = df.copy()
+for col in df_encoded.select_dtypes(include='object'):
+    df_encoded[col] = LabelEncoder().fit_transform(df_encoded[col])
+
+# Features & Target (predict "math score" as regression)
+X = df_encoded.drop("math score", axis=1)
+y = df_encoded["math score"]
+
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+print("Data loaded and split successfully.")
+
+# ============================
+# A2. Hyperparameter Tuning (RandomForest)
+# ============================
+param_dist = {
+    "n_estimators": [50, 100, 200],
+    "max_depth": [None, 5, 10, 20],
+    "min_samples_split": [2, 5, 10]
+}
+
+rf = RandomForestRegressor(random_state=42)
+random_search = RandomizedSearchCV(rf, param_distributions=param_dist,
+                                   n_iter=5, cv=3, scoring="r2", random_state=42)
+random_search.fit(X_train, y_train)
+
+print("\nBest Parameters from RandomizedSearchCV:", random_search.best_params_)
+print("Best CV Score:", random_search.best_score_)
+
+# ============================
+# A3 & A4. Train Multiple Models
+# ============================
+models = {
+    "SVR": SVR(),
+    "Decision Tree": DecisionTreeRegressor(),
+    "Random Forest": RandomForestRegressor(),
+    "AdaBoost": AdaBoostRegressor(),
+    "GradientBoosting": GradientBoostingRegressor(),
+    "XGBoost": XGBRegressor(verbosity=0),
+    "CatBoost": CatBoostRegressor(verbose=0),
+    "MLP Regressor": MLPRegressor(max_iter=500)
+}
+
+results = []
+for name, model in models.items():
+    model.fit(X_train, y_train)
+    y_pred_train = model.predict(X_train)
+    y_pred_test = model.predict(X_test)
+    results.append([
+        name,
+        r2_score(y_train, y_pred_train),
+        r2_score(y_test, y_pred_test),
+        mean_squared_error(y_test, y_pred_test, squared=False)  # RMSE
+    ])
+
+results_df = pd.DataFrame(results, columns=["Model", "R2 Train", "R2 Test", "RMSE Test"])
+print("\nModel Performance:\n", results_df)
+
+# ============================
+# A5. Clustering
+# ============================
+clustering_algos = {
+    "KMeans": KMeans(n_clusters=3, random_state=42),
+    "DBSCAN": DBSCAN(eps=5, min_samples=5),
+    "Agglomerative": AgglomerativeClustering(n_clusters=3)
+}
+
+print("\nClustering Results:")
+for name, algo in clustering_algos.items():
+    clusters = algo.fit_predict(X)
+    print(f"{name} Clusters Distribution:\n", pd.Series(clusters).value_counts(), "\n")
+
+# ============================
+# O1. SHAP Explainability
+# ============================
+print("\nRunning SHAP explainability...")
+model = RandomForestRegressor(n_estimators=100, random_state=42)
+model.fit(X_train, y_train)
+
+explainer = shap.Explainer(model, X_train)
+shap_values = explainer(X_test)
+
+shap.summary_plot(shap_values, X_test)   # Feature importance plot
+
+# ============================
+# O2. LIME Explainability
+# ============================
+print("\nRunning LIME explainability...")
+explainer = lime.lime_tabular.LimeTabularExplainer(
+    training_data=X_train.values,
+    feature_names=X_train.columns,
+    mode="regression"
+)
+
+i = 0  # Pick first test sample
+exp = explainer.explain_instance(X_test.iloc[i].values, model.predict)
+exp.show_in_notebook(show_table=True)
+
+print("\nAll tasks completed successfully!")
